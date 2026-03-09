@@ -29,6 +29,21 @@ fn make_error_with_context() -> Error {
     }
 }
 
+// Same logical chain but using 2 allocations instead of 3:
+// First context wraps io::Error directly (construct_from_context path = 1 alloc)
+// Second context wraps anyhow::Error (= 2nd alloc)
+// vs original: io::Error->anyhow (1 alloc) + context1 (2nd alloc) + context2 (3rd alloc)
+fn make_error_with_context_2alloc() -> Error {
+    let err = io::Error::new(io::ErrorKind::NotFound, "file not found");
+    match Err::<(), _>(err).context("First context") {
+        Err(e) => match Err::<(), _>(e).context("Second context") {
+            Err(e2) => e2,
+            _ => unreachable!(),
+        },
+        _ => unreachable!(),
+    }
+}
+
 // Benchmark downcasting
 #[divan::bench]
 fn downcast_ref_success() {
@@ -65,7 +80,7 @@ fn downcast_through_context() {
 #[divan::bench]
 fn iterate_error_chain() {
     let err = make_error_with_context();
-    
+
     for cause in err.chain() {
         divan::black_box(cause);
     }
@@ -75,6 +90,14 @@ fn iterate_error_chain() {
 #[divan::bench]
 fn access_root_cause() {
     let err = make_error_with_context();
+    divan::black_box(err.root_cause());
+}
+
+// Same as access_root_cause but with 2 allocations instead of 3
+// Measures whether reducing allocation count improves simulation performance
+#[divan::bench]
+fn access_root_cause_2alloc() {
+    let err = make_error_with_context_2alloc();
     divan::black_box(err.root_cause());
 }
 
